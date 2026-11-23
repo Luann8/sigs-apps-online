@@ -3,6 +3,7 @@ import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { useEstabelecimentosStore } from '../store/estabelecimentosStore';
 import { getTipoLicencaConfig, formatDate, getDaysUntilExpiry } from '../utils/formatters';
+import { calcularRisco } from '../utils/licencaRisco';
 import {
   generateGoogleCalendarUrl,
   generateOutlookWebUrl,
@@ -108,12 +109,20 @@ export function CalendarioPage() {
 
   const selectedDayData = dateMap.get(selectedDateStr) || { licencas: [], eventos: [] };
 
-  // Upcoming alerts (next 30 days)
+  // Upcoming alerts (next 30 days ou vencidas)
   const alertas = useMemo(() => {
     return filteredLicencas
-      .map((l) => ({ ...l, days: getDaysUntilExpiry(l.dataVencimento) }))
-      .filter((l) => l.days <= 30)
-      .sort((a, b) => a.days - b.days);
+      .map((l) => ({
+        ...l,
+        days: getDaysUntilExpiry(l.dataVencimento),
+        risco: calcularRisco(l),
+      }))
+      .filter((l) => (l.days !== null && l.days <= 30) || l.risco.situacaoEfetiva === 'vencida')
+      .sort((a, b) => {
+        if (a.risco.situacaoEfetiva === 'vencida' && b.risco.situacaoEfetiva !== 'vencida') return -1;
+        if (b.risco.situacaoEfetiva === 'vencida' && a.risco.situacaoEfetiva !== 'vencida') return 1;
+        return (a.days ?? 999) - (b.days ?? 999);
+      });
   }, [filteredLicencas]);
 
   const handleAddEvento = async (e) => {
@@ -253,8 +262,16 @@ export function CalendarioPage() {
               const evs = dayData?.eventos || [];
               const isSelected = selectedDateStr === dateStr;
               const isToday = todayStr === dateStr;
-              const hasExpired = lics.some((l) => getDaysUntilExpiry(l.dataVencimento) < 0);
-              const hasSoon = lics.some((l) => { const d = getDaysUntilExpiry(l.dataVencimento); return d >= 0 && d <= 30; });
+              const hasExpired = lics.some((l) => {
+                const d = getDaysUntilExpiry(l.dataVencimento);
+                const r = calcularRisco(l);
+                return (d !== null && d < 0) || r.situacaoEfetiva === 'vencida';
+              });
+              const hasSoon = lics.some((l) => {
+                const d = getDaysUntilExpiry(l.dataVencimento);
+                const r = calcularRisco(l);
+                return r.situacaoEfetiva === 'a_vencer' || r.situacaoEfetiva === 'renovacao_protocolada' || (d !== null && d >= 0 && d <= 30);
+              });
 
               return (
                 <button

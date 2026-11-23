@@ -10,6 +10,8 @@
  * vem do cruzamento dos dois eixos.
  */
 
+import { parseDateSafe, getDaysUntilExpiry } from './formatters';
+
 // ---------------------------------------------------------------------------
 // Eixo 1 — Peso por tipo de documento (lista fixa, imutável)
 // ---------------------------------------------------------------------------
@@ -94,6 +96,7 @@ const LEGADO_MAP = {
   ativa:    'em_dia',
   pendente: 'a_vencer',
   vencida:  'vencida',
+  expirada: 'vencida',
   suspensa: 'suspensa',
 };
 
@@ -104,10 +107,11 @@ const LEGADO_MAP = {
  * Recebe um documento de licença e retorna sua avaliação de risco.
  *
  * @param {object} licenca  — documento Convex da tabela licencas
- * @param {string} [now]    — data ISO para testar (default: hoje)
+ * @param {string|Date} [now] — data para testar (default: hoje)
  * @returns {{
  *   situacaoEfetiva: string,
  *   situacaoLabel: string,
+ *   diffDias: number|null,
  *   peso: string,
  *   lei: string,
  *   presumido: boolean,
@@ -117,47 +121,70 @@ const LEGADO_MAP = {
  * }}
  */
 export function calcularRisco(licenca, now) {
+  if (!licenca) {
+    return {
+      situacaoEfetiva: 'nunca_obtido',
+      situacaoLabel: 'Nunca obtido',
+      diffDias: null,
+      peso: 'baixo',
+      lei: '',
+      presumido: false,
+      cor: 'cinza',
+      corLabel: 'Baixo risco',
+      grupo: 'semRisco',
+    };
+  }
+
   const hoje = now ? new Date(now) : new Date();
   hoje.setHours(0, 0, 0, 0);
 
-  // --- Situação efetiva ---
-  // Prioridade:
-  //   1. Campo `situacao` (novo, explícito)
-  //   2. Mapeamento legado via `status`
-  //   3. Inferência pela data de vencimento
-  let situacaoEfetiva = licenca.situacao
-    ?? LEGADO_MAP[licenca.status]
-    ?? _inferirSituacaoPorData(licenca.dataVencimento, hoje);
+  const diffDias = getDaysUntilExpiry(licenca.dataVencimento, hoje);
 
-  // Se já tem situação explícita mas é "em_dia" / "a_vencer" e a data
-  // passou sem protocolo protocolado, degradamos para "vencida".
-  if (
-    situacaoEfetiva !== 'renovacao_protocolada' &&
-    situacaoEfetiva !== 'nunca_obtido' &&
-    situacaoEfetiva !== 'suspensa'
+  // --- Situação efetiva ---
+  // 1. Se status for explicitamente 'vencida' ou 'expirada' ou data de vencimento passou (diffDias < 0):
+  //    SEMPRE é vencida (a menos que haja renovação protocolada ativa).
+  // 2. Se a situação for suspensa ou nunca_obtido, preserva o estado crítico.
+  // 3. Se for renovacao_protocolada, fica em atenção (amarelo).
+  let situacaoEfetiva = licenca.situacao ?? LEGADO_MAP[licenca.status];
+
+  if (situacaoEfetiva === 'suspensa') {
+    situacaoEfetiva = 'suspensa';
+  } else if (situacaoEfetiva === 'renovacao_protocolada') {
+    situacaoEfetiva = 'renovacao_protocolada';
+  } else if (
+    licenca.status === 'vencida' ||
+    licenca.status === 'expirada' ||
+    (diffDias !== null && diffDias < 0)
   ) {
-    situacaoEfetiva = _inferirSituacaoPorData(licenca.dataVencimento, hoje);
+    situacaoEfetiva = 'vencida';
+  } else if (situacaoEfetiva === 'nunca_obtido' || !licenca.dataVencimento) {
+    situacaoEfetiva = 'nunca_obtido';
+  } else if (diffDias !== null && diffDias <= 30) {
+    situacaoEfetiva = 'a_vencer';
+  } else {
+    situacaoEfetiva = 'em_dia';
   }
 
-  // --- Peso ---
+  // --- Peso regulatório do documento ---
   const pesoConfig = PESOS_LICENCA[licenca.tipoLicenca] ?? {
     peso: 'medio',
     lei: 'Classificação não encontrada',
     presumido: true,
   };
 
-  // --- Cor (matriz peso × situação) ---
-  const cor = _matrizCor(situacaoEfetiva, pesoConfig.peso);
+  // --- Cor e Grupo ---
+  const { cor, grupo } = _calcularCorEGrupo(situacaoEfetiva, pesoConfig.peso, diffDias);
 
   return {
     situacaoEfetiva,
     situacaoLabel: SITUACOES[situacaoEfetiva]?.label ?? situacaoEfetiva,
+    diffDias,
     peso: pesoConfig.peso,
     lei: pesoConfig.lei,
     presumido: pesoConfig.presumido,
     cor,
     corLabel: _corLabel(cor),
-    grupo: _grupoRisco(cor),
+    grupo,
   };
 }
 
@@ -165,34 +192,48 @@ export function calcularRisco(licenca, now) {
 // Helpers internos
 // ---------------------------------------------------------------------------
 
-function _inferirSituacaoPorData(dataVencimento, hoje) {
-  if (!dataVencimento) return 'nunca_obtido';
-  const venc = new Date(dataVencimento);
-  const diff = Math.ceil((venc - hoje) / (1000 * 60 * 60 * 24));
-  if (diff < 0)  return 'vencida';
-  if (diff <= 30) return 'a_vencer';
-  return 'em_dia';
-}
-
 /**
- * Matriz de cor conforme tabela definida pelo usuário.
- *
- * Peso baixo → sempre cinza (nunca alerta)
- * Em dia     → verde (exceto baixo)
- * A vencer / renovação protocolada → amarelo
- * Vencida / nunca obtido / suspensa + alto → vermelho
- * Vencida / nunca obtido / suspensa + médio → laranja
+ * Matriz de risco alinhada às regras do sistema:
+ * 1. VENCIDA / SUSPENSA / NUNCA OBTIDO:
+ *    - Peso 'alto'  -> vermelho (Crítico)
+ *    - Peso 'medio' ou 'baixo' -> laranja (Irregular)
+ *    - NUNCA pode ser classificada como "Sem Risco" nem "cinza"!
+ * 2. ATENÇÃO (0 <= diffDias <= 30 ou renovação protocolada):
+ *    - amarelo (Atenção)
+ * 3. EM DIA (diffDias > 30):
+ *    - Peso 'baixo' -> cinza (Baixo risco / Sem Risco)
+ *    - Outros pesos -> verde (Sem risco)
  */
-function _matrizCor(situacao, peso) {
-  if (peso === 'baixo') return 'cinza';
+function _calcularCorEGrupo(situacao, peso, diffDias) {
+  // Se renovação protocolada: proteção temporária enquanto o órgão analisa -> Atenção (amarelo)
+  if (situacao === 'renovacao_protocolada') {
+    return { cor: 'amarelo', grupo: 'atencao' };
+  }
 
-  const group = SITUACOES[situacao]?.group ?? 'critico';
+  // Se estiver vencida, nunca obtida ou suspensa (ou data ultrapassada sem protocolo):
+  if (
+    situacao === 'vencida' ||
+    situacao === 'nunca_obtido' ||
+    situacao === 'suspensa' ||
+    (diffDias !== null && diffDias < 0)
+  ) {
+    if (peso === 'alto') {
+      return { cor: 'vermelho', grupo: 'critico' };
+    }
+    // Peso médio ou baixo quando vencida é Irregular (laranja / crítico)
+    return { cor: 'laranja', grupo: 'critico' };
+  }
 
-  if (group === 'ok')      return 'verde';
-  if (group === 'atencao') return 'amarelo';
+  // Se a vencer (0 <= diffDias <= 30):
+  if (situacao === 'a_vencer' || (diffDias !== null && diffDias <= 30 && diffDias >= 0)) {
+    return { cor: 'amarelo', grupo: 'atencao' };
+  }
 
-  // group === 'critico'
-  return peso === 'alto' ? 'vermelho' : 'laranja';
+  // Em dia (diffDias > 30 e ativa)
+  if (peso === 'baixo') {
+    return { cor: 'cinza', grupo: 'semRisco' };
+  }
+  return { cor: 'verde', grupo: 'semRisco' };
 }
 
 function _corLabel(cor) {
@@ -204,13 +245,6 @@ function _corLabel(cor) {
     cinza:    'Baixo risco',
   };
   return map[cor] ?? cor;
-}
-
-function _grupoRisco(cor) {
-  if (cor === 'verde' || cor === 'cinza') return 'semRisco';
-  if (cor === 'amarelo')                  return 'atencao';
-  if (cor === 'laranja')                  return 'critico'; // conta como crítico para alertas
-  return 'critico';
 }
 
 // ---------------------------------------------------------------------------

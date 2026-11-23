@@ -19,9 +19,53 @@ export function getTipoLicencaConfig(key) {
   return found || { key, label: key || 'Desconhecido', icon: 'file-document-outline' };
 }
 
+export function parseDateSafe(dateStr) {
+  if (!dateStr || typeof dateStr !== 'string') return null;
+  const trimmed = dateStr.trim();
+  if (!trimmed) return null;
+
+  // Formato brasileiro DD/MM/YYYY ou D/M/YYYY
+  const brMatch = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (brMatch) {
+    const day = parseInt(brMatch[1], 10);
+    const month = parseInt(brMatch[2], 10) - 1;
+    const year = parseInt(brMatch[3], 10);
+    const date = new Date(year, month, day, 23, 59, 59, 999);
+    if (!isNaN(date.getTime()) && date.getMonth() === month && date.getDate() === day) {
+      return date;
+    }
+    return null;
+  }
+
+  // Formato ISO YYYY-MM-DD
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    const year = parseInt(isoMatch[1], 10);
+    const month = parseInt(isoMatch[2], 10) - 1;
+    const day = parseInt(isoMatch[3], 10);
+    const date = new Date(year, month, day, 23, 59, 59, 999);
+    if (!isNaN(date.getTime()) && date.getMonth() === month && date.getDate() === day) {
+      return date;
+    }
+  }
+
+  // Fallback para outros formatos aceitos por Date parse
+  const parsed = new Date(trimmed);
+  if (!isNaN(parsed.getTime())) {
+    parsed.setHours(23, 59, 59, 999);
+    return parsed;
+  }
+
+  return null;
+}
+
 export function formatDate(dateStr) {
   if (!dateStr) return '';
-  const [year, month, day] = dateStr.split('-');
+  const parsed = parseDateSafe(dateStr);
+  if (!parsed) return dateStr;
+  const day = String(parsed.getDate()).padStart(2, '0');
+  const month = String(parsed.getMonth() + 1).padStart(2, '0');
+  const year = parsed.getFullYear();
   return `${day}/${month}/${year}`;
 }
 
@@ -79,16 +123,26 @@ export function unmaskTelefone(value) {
   return value.replace(/\D/g, '').slice(0, 11);
 }
 
-export function getDaysUntilExpiry(dateStr) {
-  const today = new Date();
+export function getDaysUntilExpiry(dateStr, baseDate) {
+  if (!dateStr) return null;
+  const expiry = parseDateSafe(dateStr);
+  if (!expiry) return null;
+
+  const today = baseDate ? new Date(baseDate) : new Date();
   today.setHours(0, 0, 0, 0);
-  const expiry = new Date(dateStr);
-  const diff = expiry.getTime() - today.getTime();
-  return Math.ceil(diff / (1000 * 60 * 60 * 24));
+
+  // Calcula a diferença em dias corridos
+  // Como expiry está em 23:59:59.999 do dia de vencimento,
+  // se hoje for o mesmo dia, diff > 0 (resta o dia de hoje, diff em dias inteiros arredondado para baixo)
+  // Se expiry for menor que hoje (00:00:00), diff < 0 indicando vencido.
+  const diffTime = expiry.getTime() - today.getTime();
+  const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+  return diffDays;
 }
 
 export function isExpiringSoon(dateStr) {
-  return getDaysUntilExpiry(dateStr) <= 30 && getDaysUntilExpiry(dateStr) > 0;
+  const days = getDaysUntilExpiry(dateStr);
+  return days !== null && days <= 30 && days >= 0;
 }
 
 export function getStatusConfig(status) {

@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { getDaysUntilExpiry, getTipoLicencaConfig, formatDate, formatCNPJ } from '../utils/formatters';
+import { calcularRisco } from '../utils/licencaRisco';
 import {
   generateGoogleCalendarUrl,
   generateOutlookWebUrl,
@@ -50,13 +51,22 @@ export function AlertasPage() {
 
   const alertas = useMemo(() => {
     return allowedLicencas
-      .map((l) => ({ ...l, days: getDaysUntilExpiry(l.dataVencimento) }))
-      .filter((l) => l.days <= filterDays)
-      .sort((a, b) => a.days - b.days);
+      .map((l) => ({
+        ...l,
+        days: getDaysUntilExpiry(l.dataVencimento),
+        risco: calcularRisco(l),
+      }))
+      .filter((l) => (l.days !== null && l.days <= filterDays) || l.risco.situacaoEfetiva === 'vencida')
+      .sort((a, b) => {
+        // Vencidas primeiro, depois por dias restantes
+        if (a.risco.situacaoEfetiva === 'vencida' && b.risco.situacaoEfetiva !== 'vencida') return -1;
+        if (b.risco.situacaoEfetiva === 'vencida' && a.risco.situacaoEfetiva !== 'vencida') return 1;
+        return (a.days ?? 999) - (b.days ?? 999);
+      });
   }, [allowedLicencas, filterDays]);
 
-  const vencidas = alertas.filter((l) => l.days < 0);
-  const vencendo = alertas.filter((l) => l.days >= 0);
+  const vencidas = alertas.filter((l) => (l.days !== null && l.days < 0) || l.status === 'vencida' || l.risco?.situacaoEfetiva === 'vencida');
+  const vencendo = alertas.filter((l) => !vencidas.includes(l));
 
   const handleExportAll = () => {
     if (alertas.length === 0) {

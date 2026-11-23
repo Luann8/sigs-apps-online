@@ -79,10 +79,20 @@ export function LicencasPage() {
       if (!matchesSearch) return false;
 
       const days = getDaysUntilExpiry(l.dataVencimento);
-      if (filterStatus === 'ativas') return l.status === 'ativa' && days > 30;
-      if (filterStatus === 'vencendo') return days <= 30 && days >= 0;
-      if (filterStatus === 'vencidas') return l.status === 'vencida' || days < 0;
-      if (filterStatus === 'pendentes') return l.status === 'pendente';
+      const risco = calcularRisco(l);
+
+      if (filterStatus === 'ativas') {
+        return risco.situacaoEfetiva === 'em_dia' && (days === null || days > 30);
+      }
+      if (filterStatus === 'vencendo') {
+        return risco.situacaoEfetiva === 'a_vencer' || risco.situacaoEfetiva === 'renovacao_protocolada' || (days !== null && days <= 30 && days >= 0);
+      }
+      if (filterStatus === 'vencidas') {
+        return risco.situacaoEfetiva === 'vencida' || (days !== null && days < 0);
+      }
+      if (filterStatus === 'pendentes') {
+        return l.status === 'pendente' || risco.situacaoEfetiva === 'a_vencer';
+      }
 
       return true;
     });

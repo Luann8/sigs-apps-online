@@ -159,11 +159,16 @@ export function DashboardPage() {
       }))
       .filter((l) => l.risco.cor !== 'verde' && l.risco.cor !== 'cinza')
       .sort((a, b) => {
-        const ord = { vermelho: 0, laranja: 1, amarelo: 2 };
-        const d = (ord[a.risco.cor] ?? 3) - (ord[b.risco.cor] ?? 3);
-        return d !== 0 ? d : (a.days ?? 999) - (b.days ?? 999);
+        // Ordena por gravidade do risco e depois por dias
+        const ordCor = { vermelho: 0, laranja: 1, amarelo: 2 };
+        const ordPeso = { alto: 0, medio: 1, baixo: 2 };
+        const dCor = (ordCor[a.risco.cor] ?? 3) - (ordCor[b.risco.cor] ?? 3);
+        if (dCor !== 0) return dCor;
+        const dPeso = (ordPeso[a.risco.peso] ?? 3) - (ordPeso[b.risco.peso] ?? 3);
+        if (dPeso !== 0) return dPeso;
+        return (a.days ?? 999) - (b.days ?? 999);
       })
-      .slice(0, 8);
+      .slice(0, 10);
   }, [filteredLicencas, estMap]);
 
   // group urgent list by risk color for section headers
