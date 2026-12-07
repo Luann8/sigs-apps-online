@@ -3,7 +3,15 @@ import { X, Building2, Plus, Check, Phone, Mail, MapPin, User, ShieldCheck } fro
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useEstabelecimentosStore } from '../../store/estabelecimentosStore';
-import { formatCNPJ, maskTelefone } from '../../utils/formatters';
+import {
+  AREAS_ESTABELECIMENTO,
+  TIPOS_ESTABELECIMENTO,
+  formatCNPJ,
+  getLicencasRecomendadas,
+  getRotuloTipoEstabelecimento,
+  getTipoConfig,
+  maskTelefone,
+} from '../../utils/formatters';
 import { toast } from 'sonner';
 import { useAuthStore } from '../../store/authStore';
 import { filterEstabelecimentosForUser } from '../../utils/userAccess';
@@ -125,6 +133,8 @@ export function EstablishmentPickerModal({ isOpen, onClose }) {
               <div className="space-y-2">
                 {estabelecimentos.map((est) => {
                   const isSelected = estabelecimentoAtual === est._id;
+                  const tipoConfig = getTipoConfig(est.tipo);
+                  const recomendadas = getLicencasRecomendadas(est.tipo);
                   return (
                     <button
                       key={est._id}
@@ -140,20 +150,21 @@ export function EstablishmentPickerModal({ isOpen, onClose }) {
                           <Building2 className="w-5 h-5" />
                         </div>
                         <div>
-                          <div className="flex items-center space-x-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <h3 className="font-bold text-gray-900 dark:text-white">{est.nome}</h3>
                             <span
-                              className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md ${
-                                est.tipo === 'sanitaria'
-                                  ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
-                                  : 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300'
-                              }`}
+                              className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md"
+                              style={{ color: tipoConfig.color, backgroundColor: tipoConfig.bg }}
+                              title={`Área: ${getRotuloTipoEstabelecimento(est.tipo)}`}
                             >
-                              {est.tipo}
+                              {tipoConfig.label}
                             </span>
                           </div>
                           <p className="text-xs text-gray-500 dark:text-zinc-400">
                             CNPJ: {formatCNPJ(est.cnpj)} • Resp: {est.responsavel}
+                          </p>
+                          <p className="text-[11px] text-teal-700 dark:text-teal-400">
+                            {recomendadas.length} documento(s) recomendado(s) para esta área
                           </p>
                         </div>
                       </div>
@@ -218,9 +229,17 @@ export function EstablishmentPickerModal({ isOpen, onClose }) {
                     onChange={(e) => setTipo(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-[#00796B] focus:outline-none"
                   >
-                    <option value="veterinaria">Veterinária / Pet</option>
-                    <option value="sanitaria">Sanitária Geral</option>
+                    {Object.entries(AREAS_ESTABELECIMENTO).map(([areaKey, area]) => (
+                      <optgroup key={areaKey} label={area.label}>
+                        {TIPOS_ESTABELECIMENTO.filter((t) => t.area === areaKey).map((t) => (
+                          <option key={t.key} value={t.key}>{t.label}</option>
+                        ))}
+                      </optgroup>
+                    ))}
                   </select>
+                  <p className="text-[11px] text-gray-500 dark:text-zinc-400 mt-1">
+                    {getLicencasRecomendadas(tipo).length} documento(s) regulatório(s) recomendado(s) para este tipo.
+                  </p>
                 </div>
               </div>
 
@@ -265,11 +284,11 @@ export function EstablishmentPickerModal({ isOpen, onClose }) {
                 </div>
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-zinc-400 mb-1">
-                    Registro CRMV
+                    Registro no Conselho (quando aplicável)
                   </label>
                   <input
                     type="text"
-                    placeholder="CRMV-SP 1234"
+                    placeholder="CRMV-SP 1234 / CRM 12345"
                     value={crmv}
                     onChange={(e) => setCrmv(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-gray-200 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-[#00796B] focus:outline-none"

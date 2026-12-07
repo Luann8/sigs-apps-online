@@ -1,11 +1,22 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { X, FileText, CheckCircle, HardDrive, Link, ExternalLink } from 'lucide-react';
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../../convex/_generated/api';
 import { useEstabelecimentosStore } from '../../store/estabelecimentosStore';
+import { useSettingsStore } from '../../store/settingsStore';
 import { useAuthStore } from '../../store/authStore';
 import { filterEstabelecimentosForUser } from '../../utils/userAccess';
-import { TIPOS_LICENCA, generateCodigo } from '../../utils/formatters';
+import {
+  AREAS_LICENCA,
+  TIPOS_LICENCA,
+  filtrarLicencasPorArea,
+  generateCodigo,
+  getAreaLicencaConfig,
+  getLicencasRecomendadas,
+  getPrimeiraLicencaDaArea,
+  getRotuloTipoEstabelecimento,
+  getTipoLicencaConfig,
+} from '../../utils/formatters';
 import { toast } from 'sonner';
 
 export function CadastroModal({ isOpen, onClose, editLicenca = null }) {
@@ -19,8 +30,13 @@ export function CadastroModal({ isOpen, onClose, editLicenca = null }) {
   const addLicencaMutation = useMutation(api.licencas.add);
   const updateLicencaMutation = useMutation(api.licencas.update);
 
+  const areaLicencaPadrao = useSettingsStore((s) => s.areaLicencaPadrao ?? 'todas');
+  const setAreaLicencaPadrao = useSettingsStore((s) => s.setAreaLicencaPadrao);
+
   const [estabelecimentoId, setEstabelecimentoId] = useState('');
   const [tipoLicenca, setTipoLicenca] = useState(TIPOS_LICENCA[0].key);
+  const [areaLicenca, setAreaLicenca] = useState(areaLicencaPadrao || 'todas');
+  const areaInicializadaRef = useRef(false);
   const [situacao, setSituacao] = useState('em_dia');
   const [protocoloRenovacao, setProtocoloRenovacao] = useState('');
   const [dataEmissao, setDataEmissao] = useState(new Date().toISOString().slice(0, 10));
@@ -31,6 +47,24 @@ export function CadastroModal({ isOpen, onClose, editLicenca = null }) {
   const [anexoUri, setAnexoUri] = useState('');
   const [anexoTipo, setAnexoTipo] = useState('url'); // 'url' | 'drive'
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Na edição, a área é ajustada localmente para a área do documento salvo,
+  // garantindo que ele continue selecionado e visível mesmo que o cache do
+  // usuário esteja em outra área. Na criação, usa a área persistida.
+  useEffect(() => {
+    if (!isOpen) {
+      areaInicializadaRef.current = false;
+      return;
+    }
+    if (areaInicializadaRef.current) return;
+    areaInicializadaRef.current = true;
+    if (editLicenca) {
+      const cfg = getTipoLicencaConfig(editLicenca.tipoLicenca);
+      setAreaLicenca(cfg.area || 'todas');
+    } else {
+      setAreaLicenca(areaLicencaPadrao || 'todas');
+    }
+  }, [isOpen, editLicenca, areaLicencaPadrao]);
 
   useEffect(() => {
     if (editLicenca) {
@@ -50,6 +84,44 @@ export function CadastroModal({ isOpen, onClose, editLicenca = null }) {
       setEstabelecimentoId(defaultEst);
     }
   }, [editLicenca, estabelecimentos, estabelecimentoAtual]);
+
+  const estabelecimentoSelecionado = estabelecimentos.find((e) => e._id === estabelecimentoId);
+  const tipoEstabelecimento = estabelecimentoSelecionado?.tipo;
+  const recomendadas = useMemo(
+    () => new Set(getLicencasRecomendadas(tipoEstabelecimento)),
+    [tipoEstabelecimento]
+  );
+
+  // Documentos da área escolhida + comuns, com os recomendados no topo.
+  const licencasDisponiveis = useMemo(() => {
+    const configs = filtrarLicencasPorArea(areaLicenca);
+    if (!tipoEstabelecimento) return configs;
+    return [
+      ...configs.filter((t) => recomendadas.has(t.key)),
+      ...configs.filter((t) => !recomendadas.has(t.key)),
+    ];
+  }, [areaLicenca, tipoEstabelecimento, recomendadas]);
+
+  // Se a licença atual não pertencer à área filtrada, troca pela primeira válida.
+  // Na edição não interferimos: a área é derivada da licença salva e o
+  // handleAreaChange já cuida das trocas feitas pelo usuário.
+  useEffect(() => {
+    if (!isOpen || editLicenca) return;
+    const chaves = filtrarLicencasPorArea(areaLicenca).map((t) => t.key);
+    if (chaves.length > 0 && !chaves.includes(tipoLicenca)) {
+      setTipoLicenca(chaves[0]);
+    }
+  }, [areaLicenca, isOpen, editLicenca, tipoLicenca]);
+
+  const handleAreaChange = (e) => {
+    const novaArea = e.target.value;
+    setAreaLicenca(novaArea);
+    setAreaLicencaPadrao(novaArea);
+    const chaves = filtrarLicencasPorArea(novaArea).map((t) => t.key);
+    if (chaves.length > 0 && !chaves.includes(tipoLicenca)) {
+      setTipoLicenca(chaves[0] ?? getPrimeiraLicencaDaArea(novaArea));
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -153,6 +225,27 @@ export function CadastroModal({ isOpen, onClose, editLicenca = null }) {
             )}
           </div>
 
+          {/* Área da Licença */}
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-zinc-400 mb-1">
+              Área da Licença
+            </label>
+            <select
+              value={areaLicenca}
+              onChange={handleAreaChange}
+              className="w-full px-3 py-2.5 rounded-xl border border-gray-200 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-800 text-gray-900 dark:text-white font-medium text-sm focus:ring-2 focus:ring-[#00796B] focus:outline-none"
+            >
+              {AREAS_LICENCA.map((a) => (
+                <option key={a.key} value={a.key}>{a.label}</option>
+              ))}
+            </select>
+            <p className="text-[11px] text-gray-500 dark:text-zinc-400 mt-1">
+              {areaLicenca === 'todas'
+                ? `Exibindo o catálogo completo (${TIPOS_LICENCA.length} documentos).`
+                : `${licencasDisponiveis.length} documento(s) da área ${getAreaLicencaConfig(areaLicenca).label} + comuns. Esta área fica salva para as próximas licenças.`}
+            </p>
+          </div>
+
           {/* Tipo de Licença */}
           <div>
             <label className="block text-xs font-bold uppercase tracking-wider text-gray-600 dark:text-zinc-400 mb-1">
@@ -163,10 +256,18 @@ export function CadastroModal({ isOpen, onClose, editLicenca = null }) {
               onChange={(e) => setTipoLicenca(e.target.value)}
               className="w-full px-3 py-2.5 rounded-xl border border-gray-200 dark:border-zinc-700 bg-gray-50 dark:bg-zinc-800 text-gray-900 dark:text-white font-medium text-sm focus:ring-2 focus:ring-[#00796B] focus:outline-none"
             >
-              {TIPOS_LICENCA.map((t) => (
-                <option key={t.key} value={t.key}>{t.label}</option>
+              {licencasDisponiveis.map((t) => (
+                <option key={t.key} value={t.key}>
+                  {recomendadas.has(t.key) ? `★ ${t.label}` : t.label}
+                </option>
               ))}
             </select>
+            {tipoEstabelecimento && (
+              <p className="text-[11px] text-gray-500 dark:text-zinc-400 mt-1">
+                <span className="font-bold text-[#00796B] dark:text-teal-400">★ Recomendadas</span>{' '}
+                para {getRotuloTipoEstabelecimento(tipoEstabelecimento)}: {recomendadas.size} documento(s).
+              </p>
+            )}
           </div>
 
           {/* Situação do documento */}

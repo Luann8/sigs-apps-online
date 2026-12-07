@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { tipoEstabelecimentoValidator } from "./tiposEstabelecimento";
 
 export default defineSchema({
   estabelecimentos: defineTable({
@@ -10,7 +11,7 @@ export default defineSchema({
     email: v.optional(v.string()),
     responsavel: v.string(),
     crmv: v.optional(v.string()),
-    tipo: v.union(v.literal("veterinaria"), v.literal("sanitaria")),
+    tipo: tipoEstabelecimentoValidator,
     userId: v.string(),
     usuariosIds: v.optional(v.array(v.string())),
   }).index("by_user", ["userId"]),

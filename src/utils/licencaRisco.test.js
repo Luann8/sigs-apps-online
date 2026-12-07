@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { calcularRisco } from './licencaRisco';
-import { parseDateSafe, formatDate, getDaysUntilExpiry } from './formatters';
+import { calcularRisco, PESOS_LICENCA } from './licencaRisco';
+import { TIPOS_LICENCA, parseDateSafe, formatDate, getDaysUntilExpiry } from './formatters';
 
 describe('Safe Date Parser & Expiry', () => {
   it('should parse ISO YYYY-MM-DD correctly', () => {
@@ -124,6 +124,56 @@ describe('Classificação de Risco de Licenças', () => {
     const risco = calcularRisco(licencaEmDia, baseToday);
     expect(risco.situacaoEfetiva).toBe('em_dia');
     expect(risco.cor).toBe('verde');
+    expect(risco.grupo).toBe('semRisco');
+  });
+});
+
+describe('Pesos regulatórios das novas licenças', () => {
+  it('todo documento do catálogo possui peso, lei e flag presumido', () => {
+    TIPOS_LICENCA.forEach(({ key }) => {
+      const config = PESOS_LICENCA[key];
+      expect(config, `peso ausente para ${key}`).toBeDefined();
+      expect(['alto', 'medio', 'baixo']).toContain(config.peso);
+      expect(typeof config.lei).toBe('string');
+      expect(config.lei.length).toBeGreaterThan(0);
+      expect(typeof config.presumido).toBe('boolean');
+    });
+  });
+
+  it('mantém os pesos e leis das licenças legadas inalterados', () => {
+    expect(PESOS_LICENCA.alvara_sanitario.peso).toBe('alto');
+    expect(PESOS_LICENCA.alvara_sanitario.lei).toBe('Res. SES/RJ nº 1.822/2019, art. 1º');
+    expect(PESOS_LICENCA.crmv.peso).toBe('medio');
+    expect(PESOS_LICENCA.potabilidade_agua.peso).toBe('baixo');
+    expect(PESOS_LICENCA.bombeiros.presumido).toBe(true);
+  });
+
+  it('classifica corretamente documentos de saúde, trabalho e meio ambiente', () => {
+    expect(PESOS_LICENCA.registro_pj_crf.peso).toBe('alto');
+    expect(PESOS_LICENCA.registro_pj_crf.lei).toContain('Lei nº 3.820/1960');
+    expect(PESOS_LICENCA.registro_pj_crf.presumido).toBe(false);
+
+    expect(PESOS_LICENCA.pgr_nr1.peso).toBe('alto');
+    expect(PESOS_LICENCA.pgr_nr1.lei).toContain('NR-1');
+    expect(PESOS_LICENCA.pgr_nr1.presumido).toBe(false);
+
+    expect(PESOS_LICENCA.ctf_app.peso).toBe('alto');
+    expect(PESOS_LICENCA.ctf_app.lei).toContain('Lei nº 6.938/1981');
+
+    expect(PESOS_LICENCA.rntrc.periodicidade).toContain('anual');
+    expect(PESOS_LICENCA.coleta_oleo.peso).toBe('baixo');
+    expect(PESOS_LICENCA.cnd_federal.presumido).toBe(false);
+  });
+
+  it('calcularRisco devolve peso, lei e presumido das novas licenças', () => {
+    const baseToday = new Date(2026, 10, 23, 12, 0, 0);
+    const risco = calcularRisco(
+      { tipoLicenca: 'registro_pj_crf', dataVencimento: '2027-05-10', status: 'ativa' },
+      baseToday
+    );
+    expect(risco.peso).toBe('alto');
+    expect(risco.lei).toContain('Lei nº 3.820/1960');
+    expect(risco.presumido).toBe(false);
     expect(risco.grupo).toBe('semRisco');
   });
 });

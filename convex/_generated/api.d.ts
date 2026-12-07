@@ -13,6 +13,7 @@ import type * as eventos from "../eventos.js";
 import type * as http from "../http.js";
 import type * as inspecoes from "../inspecoes.js";
 import type * as licencas from "../licencas.js";
+import type * as tiposEstabelecimento from "../tiposEstabelecimento.js";
 import type * as usuarios from "../usuarios.js";
 
 import type {
@@ -27,6 +28,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   inspecoes: typeof inspecoes;
   licencas: typeof licencas;
+  tiposEstabelecimento: typeof tiposEstabelecimento;
   usuarios: typeof usuarios;
 }>;
 

@@ -1,7 +1,15 @@
 import React, { useState, useMemo } from 'react';
 import { useQuery, useMutation } from 'convex/react';
 import { api } from '../../convex/_generated/api';
-import { formatCNPJ, maskTelefone } from '../utils/formatters';
+import {
+  AREAS_ESTABELECIMENTO,
+  formatCNPJ,
+  getAreaDoTipoEstabelecimento,
+  getLicencasRecomendadas,
+  getRotuloTipoEstabelecimento,
+  getTipoConfig,
+  maskTelefone,
+} from '../utils/formatters';
 import {
   Building2,
   Plus,
@@ -33,17 +41,20 @@ export function EstabelecimentosPage() {
   }, [rawEstabelecimentos, user, liveUser]);
 
   const [search, setSearch] = useState('');
+  const [filtroArea, setFiltroArea] = useState('todas');
   const [modalOpen, setModalOpen] = useState(false);
   const [vinculoOpen, setVinculoOpen] = useState(false);
   const [vinculoTarget, setVinculoTarget] = useState(null);
 
   const filtered = estabelecimentos.filter((e) => {
     const query = search.toLowerCase();
-    return (
+    const matchArea = filtroArea === 'todas' || getAreaDoTipoEstabelecimento(e.tipo) === filtroArea;
+    const matchTexto =
       (e.nome || '').toLowerCase().includes(query) ||
       (e.cnpj || '').toLowerCase().includes(query) ||
-      (e.responsavel || '').toLowerCase().includes(query)
-    );
+      (e.responsavel || '').toLowerCase().includes(query) ||
+      (getRotuloTipoEstabelecimento(e.tipo) || '').toLowerCase().includes(query);
+    return matchArea && matchTexto;
   });
 
   const handleDelete = async (id, nome) => {
@@ -65,7 +76,7 @@ export function EstabelecimentosPage() {
             Gestão de Estabelecimentos
           </h1>
           <p className="text-sm text-gray-500 dark:text-zinc-400 mt-1">
-            Empresas, clínicas veterinárias e unidades sanitárias cadastradas
+            Clínicas, indústrias, comércio, agro e demais estabelecimentos cadastrados
           </p>
         </div>
 
@@ -78,39 +89,57 @@ export function EstabelecimentosPage() {
         </button>
       </div>
 
-      {/* Search Input */}
-      <div className="relative max-w-md">
-        <Search className="w-5 h-5 absolute left-3.5 top-3 text-gray-400" />
-        <input
-          type="text"
-          placeholder="Buscar por Razão Social, CNPJ ou Responsável..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-[#00796B] focus:outline-none shadow-xs"
-        />
+      {/* Busca + filtro por área */}
+      <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
+        <div className="relative max-w-md flex-1">
+          <Search className="w-5 h-5 absolute left-3.5 top-3 text-gray-400" />
+          <input
+            type="text"
+            placeholder="Buscar por Razão Social, CNPJ, Responsável ou Tipo..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-900 dark:text-white text-sm focus:ring-2 focus:ring-[#00796B] focus:outline-none shadow-xs"
+          />
+        </div>
+        <select
+          value={filtroArea}
+          onChange={(e) => setFiltroArea(e.target.value)}
+          className="px-3 py-2.5 rounded-xl border border-gray-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-gray-900 dark:text-white text-sm font-medium focus:ring-2 focus:ring-[#00796B] focus:outline-none"
+          title="Filtrar estabelecimentos por área regulatória"
+        >
+          <option value="todas">Todas as áreas</option>
+          {Object.entries(AREAS_ESTABELECIMENTO).map(([key, area]) => (
+            <option key={key} value={key}>{area.label}</option>
+          ))}
+        </select>
       </div>
 
       {/* Grid of Establishments */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filtered.map((est) => (
+        {filtered.map((est) => {
+          const tipoConfig = getTipoConfig(est.tipo);
+          const recomendadas = getLicencasRecomendadas(est.tipo);
+          return (
           <div
             key={est._id}
             className="bg-white dark:bg-zinc-900 rounded-2xl border border-gray-100 dark:border-zinc-800 p-6 shadow-xs flex flex-col justify-between space-y-4 hover:shadow-md transition-all"
           >
             <div>
-              <div className="flex items-start justify-between">
-                <div className="w-12 h-12 rounded-xl bg-teal-50 dark:bg-teal-950 text-[#00796B] dark:text-teal-400 flex items-center justify-center font-bold">
+              <div className="flex items-start justify-between gap-2">
+                <div className="w-12 h-12 rounded-xl bg-teal-50 dark:bg-teal-950 text-[#00796B] dark:text-teal-400 flex items-center justify-center font-bold flex-shrink-0">
                   <Building2 className="w-6 h-6" />
                 </div>
                 <span
-                  className={`text-[11px] font-extrabold uppercase px-2.5 py-1 rounded-lg ${est.tipo === 'sanitaria'
-                    ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
-                    : 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300'
-                    }`}
+                  className="text-[11px] font-extrabold uppercase px-2.5 py-1 rounded-lg text-right"
+                  style={{ color: tipoConfig.color, backgroundColor: tipoConfig.bg }}
+                  title={`Área: ${getRotuloTipoEstabelecimento(est.tipo)}`}
                 >
-                  {est.tipo}
+                  {tipoConfig.label}
                 </span>
               </div>
+              <p className="text-[11px] text-teal-700 dark:text-teal-400 mt-2">
+                {recomendadas.length} documento(s) regulatório(s) recomendado(s)
+              </p>
 
               <h3 className="font-extrabold text-lg text-gray-900 dark:text-white mt-3 leading-snug">
                 {est.nome}
@@ -179,7 +208,8 @@ export function EstabelecimentosPage() {
               )}
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       {filtered.length === 0 && (

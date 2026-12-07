@@ -1,5 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { tipoEstabelecimentoValidator } from "./tiposEstabelecimento";
 
 export const list = query({
   args: {},
@@ -31,7 +32,7 @@ export const create = mutation({
     email: v.optional(v.string()),
     responsavel: v.string(),
     crmv: v.optional(v.string()),
-    tipo: v.union(v.literal("veterinaria"), v.literal("sanitaria")),
+    tipo: tipoEstabelecimentoValidator,
     usuariosIds: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
@@ -53,7 +54,7 @@ export const add = mutation({
     email: v.optional(v.string()),
     responsavel: v.string(),
     crmv: v.optional(v.string()),
-    tipo: v.union(v.literal("veterinaria"), v.literal("sanitaria")),
+    tipo: tipoEstabelecimentoValidator,
     usuariosIds: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
@@ -76,7 +77,7 @@ export const update = mutation({
     email: v.optional(v.string()),
     responsavel: v.optional(v.string()),
     crmv: v.optional(v.string()),
-    tipo: v.optional(v.union(v.literal("veterinaria"), v.literal("sanitaria"))),
+    tipo: v.optional(tipoEstabelecimentoValidator),
     usuariosIds: v.optional(v.array(v.string())),
   },
   handler: async (ctx, args) => {
